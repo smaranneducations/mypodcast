@@ -1,19 +1,32 @@
 #!/bin/bash
 # ============================================================
-# DEEPFAKE STUDIO: COMPLETE GCP PROJECT SETUP
+# MYPODCAST: GCP INFRASTRUCTURE SETUP
 # ============================================================
+# Approach: Unreal Engine 5 + MetaHuman + Blender + Audio2Face
+#
 # This script sets up the full Google Cloud infrastructure:
 #   1. Finds your GCP Project ID from project name
 #   2. Enables required APIs
 #   3. Creates a Cloud Storage bucket with project folder hierarchy
-#   4. Launches a Vertex AI Workbench instance with NVIDIA L4 GPU
+#   4. Launches a Vertex AI Workbench instance with GPU
 #
 # USAGE:
 #   1. Open Google Cloud Shell (terminal icon in GCP Console)
 #   2. Upload this file or paste contents into: nano setup.sh
 #   3. Run: bash setup.sh
 #   4. Follow the prompts
+#
+# GPU OPTIONS:
+#   - Phase 1 (setup): a2-highgpu-1g with NVIDIA_A100 (powerful)
+#   - Phase 2 (render): g2-standard-8 with NVIDIA_L4 (cheaper)
+#   Change the MACHINE_TYPE and GPU_TYPE below as needed.
 # ============================================================
+
+# --- CONFIGURATION (change these for Phase 1 vs Phase 2) ---
+MACHINE_TYPE="g2-standard-8"       # Phase 2: g2-standard-8 | Phase 1: a2-highgpu-1g
+GPU_TYPE="NVIDIA_L4"               # Phase 2: NVIDIA_L4    | Phase 1: NVIDIA_A100
+BOOT_DISK_SIZE=200                 # GB (UE5 needs more space)
+DATA_DISK_SIZE=500                 # GB (project files, renders, assets)
 
 # --- COLOR DEFINITIONS ---
 GREEN='\033[0;32m'
@@ -23,7 +36,8 @@ RED='\033[0;31m'
 NC='\033[0m' # No Color
 
 echo -e "${CYAN}----------------------------------------------------"
-echo "DEEPFAKE STUDIO: COMPLETE PROJECT SETUP"
+echo "MYPODCAST: GCP INFRASTRUCTURE SETUP"
+echo "Approach: UE5 + MetaHuman + Blender + Audio2Face"
 echo "----------------------------------------------------${NC}"
 
 # 1. CONFIGURATION - Find Project ID from Name
@@ -45,7 +59,7 @@ done
 read -p "Enter a unique PREFIX for this project (e.g., 'mypodcast'): " PROJECT_PREFIX
 
 # 2. ENABLE APIS (Idempotent - safe to re-run)
-echo "Enabling Compute & AI APIs..."
+echo "Enabling required APIs..."
 gcloud services enable compute.googleapis.com notebooks.googleapis.com storage.googleapis.com iap.googleapis.com
 
 # 3. CREATE BUCKET (With Existence Check)
@@ -78,27 +92,28 @@ create_folder_if_missing() {
     fi
 }
 
-# --- INPUTS (Seed Photos) ---
-create_folder_if_missing "${PROJECT_PREFIX}_00_seed_face_char_A"
-create_folder_if_missing "${PROJECT_PREFIX}_00_seed_face_char_B"
+# --- CHARACTERS (MetaHuman assets) ---
+create_folder_if_missing "${PROJECT_PREFIX}_00_characters"
 
-# --- DATASETS (Generated Images) ---
-create_folder_if_missing "${PROJECT_PREFIX}_01_input_faces_char_A"
-create_folder_if_missing "${PROJECT_PREFIX}_02_input_faces_char_B"
+# --- SCENE ASSETS (Blender studio, props, lighting) ---
+create_folder_if_missing "${PROJECT_PREFIX}_01_scene_assets"
 
-# --- MODELS ---
-create_folder_if_missing "${PROJECT_PREFIX}_03_models_pretrained"
-create_folder_if_missing "${PROJECT_PREFIX}_04_models_master"
+# --- AUDIO (ElevenLabs voice tracks per episode) ---
+create_folder_if_missing "${PROJECT_PREFIX}_02_audio_input"
 
-# --- DRIVERS (Video/Audio) ---
-create_folder_if_missing "${PROJECT_PREFIX}_05_driver_clips"
-create_folder_if_missing "${PROJECT_PREFIX}_06_driver_audio"
+# --- ANIMATIONS (body animation clips, gesture library) ---
+create_folder_if_missing "${PROJECT_PREFIX}_03_animations"
 
-# --- OUTPUTS ---
-create_folder_if_missing "${PROJECT_PREFIX}_07_temp_workspace"
-create_folder_if_missing "${PROJECT_PREFIX}_08_final_output"
+# --- UNREAL PROJECT (UE5 project backup) ---
+create_folder_if_missing "${PROJECT_PREFIX}_04_unreal_project"
 
-# 5. LAUNCH GPU INSTANCE (Vertex AI Workbench - New API)
+# --- RENDERED OUTPUT (final MP4s) ---
+create_folder_if_missing "${PROJECT_PREFIX}_05_rendered_output"
+
+# --- TEMP WORKSPACE (working files during render) ---
+create_folder_if_missing "${PROJECT_PREFIX}_06_temp_workspace"
+
+# 5. LAUNCH GPU INSTANCE (Vertex AI Workbench)
 echo -e "${CYAN}----------------------------------------------------"
 echo "CHECKING WORKSTATION STATUS"
 echo "----------------------------------------------------${NC}"
@@ -109,27 +124,26 @@ ZONE="us-central1-a"
 if gcloud workbench instances describe $INSTANCE_NAME --location=$ZONE > /dev/null 2>&1; then
     echo -e "${YELLOW}Instance '$INSTANCE_NAME' already exists. Skipping.${NC}"
 else
-    echo -e "${CYAN}Creating Vertex AI Workbench (NVIDIA L4)...${NC}"
+    echo -e "${CYAN}Creating Vertex AI Workbench ($GPU_TYPE on $MACHINE_TYPE)...${NC}"
     echo "This may take 5-10 minutes. Please wait..."
 
-    # NOTE: Boot disk must be >= 150GB for the PyTorch image
     gcloud workbench instances create $INSTANCE_NAME \
         --project=$PROJECT_ID \
         --location=$ZONE \
-        --machine-type=g2-standard-4 \
-        --accelerator-type=NVIDIA_L4 \
+        --machine-type=$MACHINE_TYPE \
+        --accelerator-type=$GPU_TYPE \
         --accelerator-core-count=1 \
         --boot-disk-type=PD_SSD \
-        --boot-disk-size=150 \
+        --boot-disk-size=$BOOT_DISK_SIZE \
         --data-disk-type=PD_SSD \
-        --data-disk-size=200 \
+        --data-disk-size=$DATA_DISK_SIZE \
         --metadata=idle-timeout-seconds=3600,install-nvidia-driver=True
 
     if [ $? -eq 0 ]; then
         echo -e "${GREEN}Instance Created Successfully!${NC}"
     else
         echo -e "${RED}Instance creation failed. Check GPU quota or errors above.${NC}"
-        echo -e "${RED}If QUOTA error: Go to IAM > Quotas > search 'GPUS_ALL_REGIONS' > Request increase to 1${NC}"
+        echo -e "${RED}If QUOTA error: Go to IAM > Quotas > search 'GPUS_ALL_REGIONS' > Request increase${NC}"
         exit 1
     fi
 fi
@@ -137,7 +151,14 @@ fi
 echo -e "${GREEN}----------------------------------------------------"
 echo "SETUP COMPLETE!"
 echo "----------------------------------------------------${NC}"
-echo "1. Go to Vertex AI -> Workbench."
-echo "2. Click 'OPEN JUPYTERLAB' next to $INSTANCE_NAME."
-echo "3. Upload seed photos to: gs://$BUCKET_NAME/${PROJECT_PREFIX}_00_seed_face_char_A"
-echo "4. Your storage bucket: gs://$BUCKET_NAME"
+echo ""
+echo "NEXT STEPS:"
+echo "1. Go to Vertex AI -> Workbench"
+echo "2. Click 'OPEN JUPYTERLAB' next to $INSTANCE_NAME"
+echo "3. Set up Remote Desktop (Parsec / Chrome Remote Desktop) for GUI access"
+echo "4. Install: Unreal Engine 5, Blender, NVIDIA Audio2Face"
+echo "5. Create MetaHuman characters at: metahuman.unrealengine.com"
+echo "6. Your storage bucket: gs://$BUCKET_NAME"
+echo ""
+echo "GPU Config: $GPU_TYPE on $MACHINE_TYPE"
+echo "To switch GPU (Phase 1 ↔ Phase 2), edit MACHINE_TYPE and GPU_TYPE at top of this script."

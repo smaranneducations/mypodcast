@@ -1,6 +1,7 @@
 # Environment
 .env
 *.env
+!.env.example
 credentials.json
 
 # Python
@@ -14,19 +15,22 @@ build/
 
 # Jupyter
 .ipynb_checkpoints/
-*.ipynb_checkpoints
 
-# Large model files (should stay in GCS bucket, not git)
+# Large files (stay in GCS bucket, not git)
 *.dat
 *.h5
 *.ckpt
 *.safetensors
 *.bin
 *.pth
+*.uasset
+*.umap
+*.pak
+*.blend1
 
-# Generated datasets (too large for git)
-generated_images/
-aligned_faces/
+# Rendered output
+output/
+renders/
 
 # OS files
 .DS_Store

@@ -1,0 +1,38 @@
+# Environment
+.env
+*.env
+credentials.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Large model files (should stay in GCS bucket, not git)
+*.dat
+*.h5
+*.ckpt
+*.safetensors
+*.bin
+*.pth
+
+# Generated datasets (too large for git)
+generated_images/
+aligned_faces/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
